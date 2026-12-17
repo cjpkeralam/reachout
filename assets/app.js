@@ -1,20 +1,31 @@
 /*
- * One script drives every page. Each page's <body> says where it is:
- *   data-root      path from this page back to the site root ("./" or "../")
- *   data-district  slug of the district to show; absent on the home page, which lists districts
+ * Each page's <body> says where it is:
+ *   data-root        path from this page back to the site root ("./", "../", or "../../")
+ *   data-district    slug of the district to show; absent on the home page, which lists districts
+ *   data-contacts    optional override path to contacts JSON (defaults to data/<slug>.json)
+ *   data-messages    optional override path to messages JSON (defaults to messages.json)
+ *   data-title       optional override heading/title (defaults to district.name)
+ *   data-key         optional localStorage key (defaults to "wa-sent-v1")
+ *   data-back        optional back link URL rendered in the header bar
+ *   data-back-label  optional label for the back link (defaults to "Back")
  *
  * Data (all relative to data-root):
- *   data/districts.json  [{ slug, name, link }]   link = that district's WhatsApp group invite
- *   data/<slug>.json     [[name, phone], ...]     phone = digits with country code
+ *   data/districts.json  [{ slug, name, link, pages? }]   link = that district's WhatsApp group invite
+ *   data/<slug>.json     [[name, phone], ...]             phone = digits with country code
  *   messages.json        message templates using {name} and {link}
  */
 (function () {
   'use strict';
 
   var PER = 50;                 // contacts per section
-  var KEY = 'wa-sent-v1';       // localStorage: { phone: timestamp }
+  var KEY = document.body.dataset.key || 'wa-sent-v1'; // localStorage: { phone: timestamp }
   var ROOT = document.body.dataset.root || './';
   var SLUG = document.body.dataset.district || '';
+  var CONTACTS_PATH = document.body.dataset.contacts || ('data/' + SLUG + '.json');
+  var MESSAGES_PATH = document.body.dataset.messages || 'messages.json';
+  var TITLE = document.body.dataset.title || '';
+  var BACK = document.body.dataset.back || '';
+  var BACK_LABEL = document.body.dataset.backLabel || 'Back';
   var app = document.getElementById('app');
 
   function esc(s) {
@@ -48,7 +59,7 @@
 
   /* ---------- district: contacts to message ---------- */
   function showDistrict() {
-    Promise.all([getJSON('data/districts.json'), getJSON('data/' + SLUG + '.json'), getJSON('messages.json')])
+    Promise.all([getJSON('data/districts.json'), getJSON(CONTACTS_PATH), getJSON(MESSAGES_PATH)])
       .then(function (r) {
         var district = r[0].filter(function (d) { return d.slug === SLUG; })[0];
         if (!district) throw new Error('Unknown district "' + SLUG + '"');
@@ -58,6 +69,7 @@
   }
 
   function renderDistrict(district, C, M) {
+    var title = TITLE || district.name;
     var sent = {};
     try { sent = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
     function save() { try { localStorage.setItem(KEY, JSON.stringify(sent)); } catch (e) {} }
@@ -75,12 +87,22 @@
     var sections = [];
     for (var i = 0; i < C.length; i += PER) sections.push(C.slice(i, i + PER));
 
+    var navLinks = '';
+    if (BACK) {
+      navLinks += '<a class="ghost" href="' + esc(BACK) + '">' + esc(BACK_LABEL) + '</a>';
+    } else if (district.pages && district.pages.length) {
+      navLinks += district.pages.map(function (p) {
+        return '<a class="ghost" href="' + esc(p.slug) + '/">' + esc(p.name) + '</a>';
+      }).join('');
+    }
+
     app.innerHTML =
       '<header>' +
         '<div class="bar">' +
-          '<h1>' + esc(district.name) + '</h1>' +
+          '<h1>' + esc(title) + '</h1>' +
+          navLinks +
           '<select id="jump" aria-label="Jump to section"></select>' +
-          '<button class="ghost" id="reset" title="Clear sent marks for ' + esc(district.name) + '">Reset</button>' +
+          '<button class="ghost" id="reset" title="Clear sent marks for ' + esc(title) + '">Reset</button>' +
         '</div>' +
         '<div class="stats" id="stats"></div>' +
         '<div class="chips" id="chips"></div>' +
@@ -99,7 +121,7 @@
       rows.forEach(function (c, k) {
         var idx = s * PER + k;
         html += '<div class="row" data-i="' + idx + '"><span class="idx">' + (idx + 1) + '</span>' +
-          '<span class="name">' + esc(c[0] || c[1]) + '<span class="num">+' + esc(c[1]) + '</span></span>' +
+          '<span class="name">' + esc(c[0] || ('+' + c[1])) + (c[0] ? '<span class="num">+' + esc(c[1]) + '</span>' : '') + '</span>' +
           '<a class="send" href="#" target="_blank" rel="noopener">Send</a></div>';
       });
       d.innerHTML = html;
@@ -127,7 +149,8 @@
         d.querySelector('.count').textContent = n + ' / ' + rows.length + ' sent';
         chips.children[s].classList.toggle('done', n === rows.length);
       });
-      stats.textContent = total + ' of ' + C.length + ' sent · ' + sections.length + ' sections · ' + M.length + ' message variants';
+      var variantLabel = M.length === 1 ? '1 message variant' : M.length + ' message variants';
+      stats.textContent = total + ' of ' + C.length + ' sent · ' + sections.length + ' sections · ' + variantLabel;
     }
 
     function goTo(n) {
@@ -155,7 +178,7 @@
 
     // Reset only touches this district's contacts.
     document.getElementById('reset').addEventListener('click', function () {
-      if (confirm('Clear all "sent" marks for ' + district.name + '?')) {
+      if (confirm('Clear all "sent" marks for ' + title + '?')) {
         C.forEach(function (c) { delete sent[c[1]]; });
         save();
         refresh();

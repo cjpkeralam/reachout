@@ -22,7 +22,13 @@
   {
     "slug": "kollam",
     "name": "Kollam",
-    "link": "https://chat.whatsapp.com/IBTmV8Hn0YPF9WQKDn8Sle?s=cl&p=a&iam=2"
+    "link": "https://chat.whatsapp.com/IBTmV8Hn0YPF9WQKDn8Sle?s=cl&p=a&iam=2",
+    "pages": [
+      {
+        "slug": "firstonlinemeet",
+        "name": "First Online Meet"
+      }
+    ]
   },
   {
     "slug": "kozhikode",
